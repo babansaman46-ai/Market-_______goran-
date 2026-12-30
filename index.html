@@ -4,11 +4,6 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>مارکێتی گۆران | Goran Market POS</title>
-
-    <!-- Firebase Realtime Database (Compat v10.12.2) -->
-    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></
-    
     
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
@@ -1717,46 +1712,7 @@
             const now = getNow();
             document.getElementById('live-clock').textContent = now.toTimeString().slice(0, 8);
         }, 1000);
-function initFirebase() {
-  try {
-    const firebaseConfig = {
-      apiKey: "AIzaSyBaWbgTo2oIapiAAq_X9DTJRcQX9JTSZ30",
-      authDomain: "goran-market.firebaseapp.com",
-      databaseURL: "https://goran-market-default-rtdb.firebaseio.com",
-      projectId: "goran-market",
-      storageBucket: "goran-market.firebasestorage.app",
-      messagingSenderId: "597158148168",
-      appId: "1:597158148168:web:77727a911ddba65a02407d",
-      measurementId: "G-FFRMYYXZRE"
-    };
 
-    if (!window.firebase) return;
-    if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
-    window.goranDB = firebase.database();
-  } catch (e) {
-    console.warn("Firebase init skipped:", e);
-  }
-}
-
-function pushGoranData(path, data) {
-  try {
-    if (!window.goranDB) return;
-    return window.goranDB.ref(path).set(data);
-  } catch (e) {
-    console.warn("Firebase write error:", e);
-  }
-}
-
-function listenGoranData(path, callback) {
-  try {
-    if (!window.goranDB) return;
-    window.goranDB.ref(path).on("value", (snap) => {
-      callback(snap.val());
-    });
-  } catch (e) {
-    console.warn("Firebase read error:", e);
-  }
-}
         // Startup
         window.onload = () => {
             renderAll();
