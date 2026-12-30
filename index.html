@@ -94,14 +94,12 @@
             <p class="text-slate-500 dark:text-slate-400 text-sm mb-6" data-i18n="loginSubtitle">چوونەژوورەوە بۆ هاوکاری ئۆنلاین</p>
             
             <div class="space-y-3">
-                <button onclick="app.loginWithGoogle()" class="w-full py-3 px-4 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center justify-center gap-3 font-semibold transition">
-                    <i class="fa-brands fa-google text-red-500 text-lg"></i>
-                    <span data-i18n="loginGoogle">چوونەژوورەوە بە Gmail (Google)</span>
-                </button>
-                <button onclick="app.loginWithFacebook()" class="w-full py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white flex items-center justify-center gap-3 font-semibold transition shadow-md">
-                    <i class="fa-brands fa-facebook text-lg"></i>
-                    <span data-i18n="loginFacebook">چوونەژوورەوە بە Facebook</span>
-                </button>
+                <form onsubmit="event.preventDefault(); app.login(event)" class="space-y-3">
+                    <input type="email" id="login-email" required placeholder="ئیمەیڵ" dir="ltr" class="w-full px-4 py-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 outline-none">
+                    <input type="password" id="login-password" required placeholder="وشەی نهێنی" dir="ltr" class="w-full px-4 py-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 outline-none">
+                    <button type="submit" class="w-full py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold">چوونەژوورەوە</button>
+                </form>
+                <button onclick="app.logout()" class="w-full py-2 text-red-500 text-sm font-semibold">چوونەدەرەوە لە هەژمار</button>
                 <div class="relative my-4">
                     <div class="absolute inset-0 flex items-center"><div class="w-full border-t border-slate-200 dark:border-slate-800"></div></div>
                     <div class="relative flex justify-center text-xs uppercase"><span class="bg-white dark:bg-slate-900 px-2 text-slate-400" data-i18n="or">یان</span></div>
@@ -174,7 +172,7 @@
                             <h1 class="font-extrabold text-base leading-tight" data-i18n="brandName">مارکێتی گۆران</h1>
                             <p class="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1">
                                 <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                                <span id="sync-status-label" data-i18n="onlineSync">ئۆنلاین • ئامادە</span>
+                                <span id="sync-status-label">ئۆنلاین • ئامادە</span>
                             </p>
                         </div>
                     </div>
@@ -735,8 +733,22 @@
     <script type="module">
         // Firebase Imports (Compatible with Cloud Sync)
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-        import { getAuth, signInAnonymously, signInWithCustomToken, GoogleAuthProvider, FacebookAuthProvider, signInWithPopup } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, setDoc, collection, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // ============================================================
+        //  لێرە زانیارییەکانی Firebase ـی خۆت دابنێ
+        //  (Firebase Console > Project settings > Your apps > Web)
+        // ============================================================
+        const firebaseConfig = {
+            apiKey: "AIzaSyBaWbgTo2oIapiAAq_X9DTJRcQX9JTSZ30",
+            authDomain: "goran-market.firebaseapp.com",
+            projectId: "goran-market",
+            storageBucket: "goran-market.firebasestorage.app",
+            messagingSenderId: "597158148168",
+            appId: "1:597158148168:web:18e2c29998b48d0002407d"
+        };
+        const cloudConfigured = firebaseConfig.apiKey !== "LERE_DAYBNE";
 
         // Translations Dictionary
         const i18n = {
@@ -953,7 +965,6 @@
         // Firebase References
         let db = null;
         let auth = null;
-        let appId = typeof __app_id !== 'undefined' ? __app_id : 'goran-market-pos';
         let user = null;
         let html5QrcodeScanner = null;
         let scannerTarget = 'pos';
@@ -987,65 +998,102 @@
             return d;
         }
 
-        // Cloud Sync Save
-        async function syncToCloud() {
-            if (!db || !user) return;
-            try {
-                const ref = doc(db, 'artifacts', appId, 'public', 'data', 'marketState', 'main');
-                await setDoc(ref, {
-                    products: state.products,
-                    warehouse: state.warehouse,
-                    shifts: state.shifts,
-                    staff: state.staff,
-                    sales: state.sales,
-                    currency: state.currency,
-                    currencies: state.currencies,
-                    timeOffsetMinutes: state.timeOffsetMinutes,
-                    adminPin: state.adminPin,
-                    updatedAt: Date.now()
-                }, { merge: true });
-            } catch (err) {
-                console.warn('Cloud sync deferred:', err.message);
-            }
+        // Local + Cloud Storage
+        const LOCAL_KEY = 'goran-market-pos';
+        const SHARED_FIELDS = ['products','warehouse','shifts','staff','currency','currencies','timeOffsetMinutes','adminPin'];
+        let cloudReady = false;
+        let unsubscribers = [];
+
+        function saveLocal() {
+            if (cloudConfigured) return; // Firestore keeps its own offline copy
+            const data = { sales: state.sales };
+            SHARED_FIELDS.forEach(k => data[k] = state[k]);
+            try { localStorage.setItem(LOCAL_KEY, JSON.stringify(data)); } catch (e) { console.warn(e); }
         }
 
-        // Initialize Firebase if config available
-        async function initFirebase() {
-            try {
-                if (typeof __firebase_config === 'undefined') return;
-                const firebaseConfig = JSON.parse(__firebase_config);
-                const fbApp = initializeApp(firebaseConfig);
-                auth = getAuth(fbApp);
-                db = getFirestore(fbApp);
+        function loadLocal() {
+            if (cloudConfigured) return;
+            try { Object.assign(state, JSON.parse(localStorage.getItem(LOCAL_KEY)) || {}); } catch (e) { console.warn(e); }
+        }
 
-                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-                    await signInWithCustomToken(auth, __initial_auth_token);
+        function setStatus(text) {
+            document.getElementById('sync-status-label').textContent = text;
+            document.getElementById('settings-account-status').textContent = text;
+        }
+
+        function canEdit() {
+            if (!cloudConfigured || cloudReady) return true;
+            showToast('سەرەتا بچۆ ژوورەوە و چاوەڕێی داتاکان بکە', 'warning');
+            return false;
+        }
+
+        // Only the changed fields are written, so phone and PC don't overwrite each other
+        function syncToCloud(...fields) {
+            saveLocal();
+            if (!cloudReady || !fields.length) return;
+            const data = {};
+            fields.forEach(k => data[k] = state[k]);
+            setDoc(doc(db, 'shops', user.uid), data, { merge: true })
+                .catch(err => showToast(err.message, 'error'));
+        }
+
+        // Every sale is its own document
+        function saveSale(sale) {
+            saveLocal();
+            if (!cloudReady) return;
+            setDoc(doc(db, 'shops', user.uid, 'sales', sale.id), sale)
+                .catch(err => showToast(err.message, 'error'));
+        }
+
+        function listenToShop() {
+            const shopRef = doc(db, 'shops', user.uid);
+            unsubscribers.push(onSnapshot(shopRef, { includeMetadataChanges: true }, (snap) => {
+                if (snap.exists()) {
+                    const data = snap.data();
+                    SHARED_FIELDS.forEach(k => { if (data[k] !== undefined) state[k] = data[k]; });
+                    cloudReady = true;
+                } else if (!snap.metadata.fromCache) {
+                    cloudReady = true;
+                    syncToCloud(...SHARED_FIELDS); // first run: upload starting data
                 } else {
-                    await signInAnonymously(auth);
+                    return; // wait for the server before writing anything
                 }
-                user = auth.currentUser;
-                document.getElementById('settings-account-status').textContent = `Firebase Sync Connected (${user?.uid?.slice(0,8) || 'Active'})`;
+                setStatus(snap.metadata.fromCache ? 'ئۆفلاین • دواتر دەنێردرێت' : 'ئۆنلاین • بەستراوە');
+                renderAll();
+            }, (err) => showToast(err.message, 'error')));
 
-                // Real-time listener
-                const ref = doc(db, 'artifacts', appId, 'public', 'data', 'marketState', 'main');
-                onSnapshot(ref, (snap) => {
-                    if (snap.exists()) {
-                        const data = snap.data();
-                        if (Array.isArray(data.products)) state.products = data.products;
-                        if (Array.isArray(data.warehouse)) state.warehouse = data.warehouse;
-                        if (Array.isArray(data.shifts)) state.shifts = data.shifts;
-                        if (Array.isArray(data.staff)) state.staff = data.staff;
-                        if (Array.isArray(data.sales)) state.sales = data.sales;
-                        if (data.currency) state.currency = data.currency;
-                        if (Array.isArray(data.currencies)) state.currencies = data.currencies;
-                        if (data.timeOffsetMinutes !== undefined) state.timeOffsetMinutes = data.timeOffsetMinutes;
-                        if (data.adminPin) state.adminPin = data.adminPin;
-                        renderAll();
-                    }
-                }, (err) => console.warn('Snapshot error:', err));
-            } catch (e) {
-                console.warn('Running in standalone mode:', e);
-            }
+            unsubscribers.push(onSnapshot(collection(db, 'shops', user.uid, 'sales'), (snap) => {
+                state.sales = snap.docs.map(d => d.data()).sort((a, b) => b.timestamp - a.timestamp);
+                renderAll();
+            }, (err) => showToast(err.message, 'error')));
+        }
+
+        function initFirebase() {
+            if (!cloudConfigured) { setStatus('تەنها ئەم ئامێرە (Firebase دانەنراوە)'); return; }
+            const fbApp = initializeApp(firebaseConfig);
+            auth = getAuth(fbApp);
+            db = initializeFirestore(fbApp, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
+            onAuthStateChanged(auth, (u) => {
+                unsubscribers.forEach(stop => stop());
+                unsubscribers = [];
+                user = u;
+                cloudReady = false;
+                if (u) {
+                    window.app.closeAuthModal();
+                    setStatus('چاوەڕێی داتاکان...');
+                    listenToShop();
+                } else {
+                    state.sales = [];
+                    renderAll();
+                    setStatus('نەچوویتە ژوورەوە');
+                    window.app.openAuthModal();
+                }
+            });
+        }
+
+        // Local date (not UTC), so late-night sales stay on the right day
+        function dayString(d) {
+            return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
         }
 
         // Application Object exposed to HTML onclicks
@@ -1211,6 +1259,7 @@
             },
 
             completeSale(shouldPrint = false) {
+                if (!canEdit()) return;
                 if (state.cart.length === 0) {
                     showToast(state.lang === 'ku' ? 'سەبەتەکە بەتاڵە!' : 'Cart is empty!', 'warning');
                     return;
@@ -1222,7 +1271,7 @@
 
                 const saleRecord = {
                     id: 'S-' + Date.now(),
-                    date: now.toISOString().split('T')[0],
+                    date: dayString(now),
                     time: now.toTimeString().slice(0, 5),
                     hour: now.getHours(),
                     timestamp: now.getTime(),
@@ -1234,7 +1283,7 @@
                 };
 
                 state.sales.unshift(saleRecord);
-                syncToCloud();
+                saveSale(saleRecord);
 
                 if (shouldPrint) {
                     this.printReceipt(saleRecord);
@@ -1303,6 +1352,7 @@
             // Products Management
             saveProduct(e) {
                 e.preventDefault();
+                if (!canEdit()) return;
                 const editId = document.getElementById('prod-edit-id').value;
                 const name = document.getElementById('prod-name').value.trim();
                 const barcode = document.getElementById('prod-barcode').value.trim();
@@ -1318,7 +1368,7 @@
 
                 this.resetProductForm();
                 this.renderProductsTable();
-                syncToCloud();
+                syncToCloud('products');
                 showToast(state.lang === 'ku' ? 'کاڵاکە پاشەکەوت کرا' : 'Product saved', 'success');
             },
 
@@ -1334,9 +1384,10 @@
             },
 
             deleteProduct(id) {
+                if (!canEdit()) return;
                 state.products = state.products.filter(p => p.id !== id);
                 this.renderProductsTable();
-                syncToCloud();
+                syncToCloud('products');
             },
 
             resetProductForm() {
@@ -1367,27 +1418,30 @@
             // Warehouse Cartons
             addWarehouseItem(e) {
                 e.preventDefault();
+                if (!canEdit()) return;
                 const name = document.getElementById('wh-item-name').value.trim();
                 const cartons = parseInt(document.getElementById('wh-item-qty').value);
                 state.warehouse.unshift({ id: 'w-' + Date.now(), name, cartons });
                 e.target.reset();
                 this.renderWarehouse();
-                syncToCloud();
+                syncToCloud('warehouse');
                 showToast(state.lang === 'ku' ? 'زیادکرا بۆ کۆگا' : 'Added to warehouse', 'success');
             },
 
             adjustCartons(id, delta) {
+                if (!canEdit()) return;
                 const item = state.warehouse.find(w => w.id === id);
                 if (!item) return;
                 item.cartons = Math.max(0, item.cartons + delta);
                 this.renderWarehouse();
-                syncToCloud();
+                syncToCloud('warehouse');
             },
 
             deleteWarehouseItem(id) {
+                if (!canEdit()) return;
                 state.warehouse = state.warehouse.filter(w => w.id !== id);
                 this.renderWarehouse();
-                syncToCloud();
+                syncToCloud('warehouse');
             },
 
             renderWarehouse() {
@@ -1434,7 +1488,7 @@
             // Sales History
             renderSalesHistory() {
                 const filterInput = document.getElementById('sales-date-filter');
-                if (!filterInput.value) filterInput.value = getNow().toISOString().split('T')[0];
+                if (!filterInput.value) filterInput.value = dayString(getNow());
                 const selectedDate = filterInput.value;
 
                 const daySales = state.sales.filter(s => s.date === selectedDate);
@@ -1483,22 +1537,24 @@
             // Staff & Shifts
             addStaffMember(e) {
                 e.preventDefault();
+                if (!canEdit()) return;
                 const name = document.getElementById('new-staff-name').value.trim();
                 const shiftId = document.getElementById('new-staff-shift').value;
                 state.staff.push({ id: 's-' + Date.now(), name, shiftId });
                 e.target.reset();
                 this.renderStaffCards();
-                syncToCloud();
+                syncToCloud('staff');
             },
 
             addShift(e) {
                 e.preventDefault();
+                if (!canEdit()) return;
                 const name = document.getElementById('new-shift-name').value.trim();
                 const hours = document.getElementById('new-shift-hours').value.trim();
                 state.shifts.push({ id: 'sh-' + Date.now(), name, hours });
                 e.target.reset();
                 this.renderStaffCards();
-                syncToCloud();
+                syncToCloud('shifts');
             },
 
             setActiveStaff(id) {
@@ -1514,7 +1570,7 @@
                 const activeStaff = state.staff.find(s => s.id === state.activeStaffId) || state.staff[0];
                 document.getElementById('sidebar-active-staff').textContent = activeStaff?.name || '';
 
-                const todayStr = getNow().toISOString().split('T')[0];
+                const todayStr = dayString(getNow());
                 const monthPrefix = todayStr.slice(0, 7);
                 const yearPrefix = todayStr.slice(0, 4);
 
@@ -1569,7 +1625,7 @@
 
             renderAnalytics() {
                 const picker = document.getElementById('analytics-date-picker');
-                if (!picker.value) picker.value = getNow().toISOString().split('T')[0];
+                if (!picker.value) picker.value = dayString(getNow());
                 const targetDate = picker.value;
 
                 const now = getNow();
@@ -1628,54 +1684,52 @@
                 if (found) {
                     state.currency = found;
                     renderAll();
-                    syncToCloud();
+                    syncToCloud('currency');
                     showToast(`${found.code} (${found.symbol})`, 'success');
                 }
             },
 
             addNewCurrency(e) {
                 e.preventDefault();
+                if (!canEdit()) return;
                 const code = document.getElementById('new-curr-code').value.trim().toUpperCase();
                 const symbol = document.getElementById('new-curr-symbol').value.trim();
                 state.currencies.push({ code, symbol });
                 e.target.reset();
                 this.renderSettings();
-                syncToCloud();
+                syncToCloud('currencies');
             },
 
             saveTimeOffset() {
+                if (!canEdit()) return;
                 state.timeOffsetMinutes = parseInt(document.getElementById('settings-time-offset').value || 0);
-                syncToCloud();
+                syncToCloud('timeOffsetMinutes');
                 showToast(state.lang === 'ku' ? 'کاتژمێر نوێکرایەوە' : 'Clock updated', 'success');
             },
 
             saveAdminPin() {
+                if (!canEdit()) return;
                 const newPin = document.getElementById('settings-new-pin').value.trim();
                 if (!newPin) return;
                 state.adminPin = newPin;
                 document.getElementById('settings-new-pin').value = '';
-                syncToCloud();
+                syncToCloud('adminPin');
                 showToast(state.lang === 'ku' ? 'وشەی نهێنی گۆڕدرا' : 'Password updated', 'success');
             },
 
             // Auth Modal
             openAuthModal() { document.getElementById('auth-modal').classList.remove('hidden'); },
             closeAuthModal() { document.getElementById('auth-modal').classList.add('hidden'); },
-            async loginWithGoogle() {
-                if (!auth) { showToast('Firebase not configured in preview', 'info'); this.closeAuthModal(); return; }
+            async login(e) {
+                e.preventDefault();
+                if (!auth) { showToast('سەرەتا Firebase لە کۆدەکە دابنێ', 'info'); return; }
                 try {
-                    await signInWithPopup(auth, new GoogleAuthProvider());
-                    this.closeAuthModal();
-                    showToast('Signed in with Google!', 'success');
-                } catch (e) { showToast(e.message, 'error'); }
+                    await signInWithEmailAndPassword(auth, document.getElementById('login-email').value.trim(), document.getElementById('login-password').value);
+                    document.getElementById('login-password').value = '';
+                } catch (err) { showToast('ئیمەیڵ یان وشەی نهێنی هەڵەیە، یان ئینتەرنێت نییە', 'error'); }
             },
-            async loginWithFacebook() {
-                if (!auth) { showToast('Firebase not configured in preview', 'info'); this.closeAuthModal(); return; }
-                try {
-                    await signInWithPopup(auth, new FacebookAuthProvider());
-                    this.closeAuthModal();
-                    showToast('Signed in with Facebook!', 'success');
-                } catch (e) { showToast(e.message, 'error'); }
+            async logout() {
+                if (auth) await signOut(auth);
             }
         };
 
@@ -1715,6 +1769,7 @@
 
         // Startup
         window.onload = () => {
+            loadLocal();
             renderAll();
             initFirebase();
         };
