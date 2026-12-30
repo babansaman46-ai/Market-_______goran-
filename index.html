@@ -1714,10 +1714,17 @@
         }, 1000);
 
         // Startup
-        window.onload = () => {
-            renderAll();
+        
+window.onload = () => {
+    renderAll();
+    try {
+        if (typeof initFirebase === "function") {
             initFirebase();
-        };
+        }
+    } catch (e) {
+        console.warn("Firebase skipped:", e);
+    }
+};
     </script>
 </body>
 </html>
