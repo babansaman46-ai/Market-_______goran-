@@ -80,6 +80,11 @@
         
         .fade-in { animation: fadeIn 0.2s ease-in-out; }
         @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+        body.staff-mode .owner-only,
+        body.staff-mode .nav-btn[data-tab="sales"],
+        body.staff-mode .nav-btn[data-tab="analytics"],
+        body.staff-mode #tab-sales,
+        body.staff-mode #tab-analytics { display: none !important; }
     </style>
 </head>
 <body class="bg-slate-100 text-slate-900 dark:bg-slate-950 dark:text-slate-100 font-sans antialiased overflow-x-hidden transition-colors duration-200">
@@ -552,7 +557,7 @@
                      TAB 5: STAFF & SHIFTS / ستاف و شەفتەکان
                 ========================================================== -->
                 <section id="tab-staff" class="tab-content hidden fade-in space-y-4">
-                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    <div class="owner-only grid grid-cols-1 lg:grid-cols-2 gap-4">
                         <!-- Add Staff -->
                         <div class="bg-white dark:bg-slate-900 rounded-2xl p-5 shadow-sm border border-slate-200 dark:border-slate-800">
                             <h3 class="font-bold text-base mb-3" data-i18n="addStaffTitle">زیادکردنی کارمەند</h3>
@@ -654,7 +659,7 @@
                     </div>
 
                     <!-- Currency Manager -->
-                    <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 space-y-4">
+                    <div class="owner-only bg-white dark:bg-slate-900 p-5 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 space-y-4">
                         <h3 class="font-extrabold text-base" data-i18n="currencySettings">دراو (بنەڕەتی: پاوەند £)</h3>
                         <div class="flex flex-wrap gap-2 items-center">
                             <select id="settings-currency-select" onchange="app.changeCurrency(this.value)" class="px-4 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 font-bold text-sm"></select>
@@ -667,7 +672,7 @@
                     </div>
 
                     <!-- Time Offset & Security -->
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div class="owner-only grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 space-y-3">
                             <h3 class="font-extrabold text-base" data-i18n="clockSettings">ڕێکخستنی کاتژمێر</h3>
                             <label class="block text-xs text-slate-500" data-i18n="timeOffsetLabel">جیاوازی کاتژمێر (بە خولەک):</label>
@@ -748,6 +753,9 @@
             messagingSenderId: "597158148168",
             appId: "1:597158148168:web:18e2c29998b48d0002407d"
         };
+        // هەژماری خاوەن (تۆ و براکەت). هەر هەژمارێکی تر وەک کارمەند دەبینرێت
+        const OWNER_EMAIL = "babansaman46@gmail.com";
+        const STAFF_EMAIL = "staff@goranmarket.com";
         const cloudConfigured = firebaseConfig.apiKey !== "LERE_DAYBNE";
 
         // Translations Dictionary
@@ -966,6 +974,15 @@
         let db = null;
         let auth = null;
         let user = null;
+        let shopId = null;
+        let isOwner = !cloudConfigured;
+
+        function applyRole() {
+            document.body.classList.toggle('staff-mode', !isOwner);
+            const active = document.querySelector('.tab-content:not(.hidden)')?.id;
+            if (!isOwner && (active === 'tab-sales' || active === 'tab-analytics')) window.app.switchTab('pos');
+            if (!isOwner) { window.app.lockAnalytics(); window.app.closeSaleDetail(); }
+        }
         let html5QrcodeScanner = null;
         let scannerTarget = 'pos';
         let chartInstance = null;
@@ -1033,7 +1050,7 @@
             if (!cloudReady || !fields.length) return;
             const data = {};
             fields.forEach(k => data[k] = state[k]);
-            setDoc(doc(db, 'shops', user.uid), data, { merge: true })
+            setDoc(doc(db, 'shops', shopId), data, { merge: true })
                 .catch(err => showToast(err.message, 'error'));
         }
 
@@ -1041,30 +1058,49 @@
         function saveSale(sale) {
             saveLocal();
             if (!cloudReady) return;
-            setDoc(doc(db, 'shops', user.uid, 'sales', sale.id), sale)
+            setDoc(doc(db, 'shops', shopId, 'sales', sale.id), sale)
                 .catch(err => showToast(err.message, 'error'));
         }
 
         function listenToShop() {
-            const shopRef = doc(db, 'shops', user.uid);
+            const shopRef = doc(db, 'shops', shopId);
             unsubscribers.push(onSnapshot(shopRef, { includeMetadataChanges: true }, (snap) => {
                 if (snap.exists()) {
                     const data = snap.data();
                     SHARED_FIELDS.forEach(k => { if (data[k] !== undefined) state[k] = data[k]; });
                     cloudReady = true;
-                } else if (!snap.metadata.fromCache) {
+                } else if (isOwner && !snap.metadata.fromCache) {
                     cloudReady = true;
                     syncToCloud(...SHARED_FIELDS); // first run: upload starting data
                 } else {
                     return; // wait for the server before writing anything
                 }
-                setStatus(snap.metadata.fromCache ? 'ئۆفلاین • دواتر دەنێردرێت' : 'ئۆنلاین • بەستراوە');
+                setStatus(snap.metadata.fromCache ? 'ئۆفلاین • دواتر دەنێردرێت' : (isOwner ? 'ئۆنلاین • خاوەن' : 'ئۆنلاین • کارمەند'));
                 renderAll();
             }, (err) => showToast(err.message, 'error')));
 
-            unsubscribers.push(onSnapshot(collection(db, 'shops', user.uid, 'sales'), (snap) => {
+            if (!isOwner) return; // staff never download sales history
+            unsubscribers.push(onSnapshot(collection(db, 'shops', shopId, 'sales'), (snap) => {
                 state.sales = snap.docs.map(d => d.data()).sort((a, b) => b.timestamp - a.timestamp);
                 renderAll();
+            }, (err) => showToast(err.message, 'error')));
+        }
+
+        // Owner publishes where the shop is; staff look it up
+        function startSession() {
+            const email = user.email.toLowerCase();
+            if (isOwner) {
+                shopId = user.uid;
+                setDoc(doc(db, 'staffAccess', STAFF_EMAIL), { shop: shopId })
+                    .catch(err => showToast(err.message, 'error'));
+                listenToShop();
+                return;
+            }
+            unsubscribers.push(onSnapshot(doc(db, 'staffAccess', email), (snap) => {
+                if (shopId) return;
+                if (!snap.exists()) { setStatus('خاوەن دەبێت سەرەتا جارێک بچێتە ژوورەوە'); return; }
+                shopId = snap.data().shop;
+                listenToShop();
             }, (err) => showToast(err.message, 'error')));
         }
 
@@ -1078,13 +1114,17 @@
                 unsubscribers = [];
                 user = u;
                 cloudReady = false;
+                shopId = null;
+                state.sales = [];
+                state.cart = [];
+                isOwner = !!u && u.email.toLowerCase() === OWNER_EMAIL;
+                applyRole();
+                renderAll();
                 if (u) {
                     window.app.closeAuthModal();
                     setStatus('چاوەڕێی داتاکان...');
-                    listenToShop();
+                    startSession();
                 } else {
-                    state.sales = [];
-                    renderAll();
                     setStatus('نەچوویتە ژوورەوە');
                     window.app.openAuthModal();
                 }
@@ -1284,6 +1324,7 @@
 
                 state.sales.unshift(saleRecord);
                 saveSale(saleRecord);
+                if (!isOwner) state.sales = [];
 
                 if (shouldPrint) {
                     this.printReceipt(saleRecord);
@@ -1593,7 +1634,7 @@
                                     ${isActive ? (state.lang==='ku'?'چالاکە':'Active') : (state.lang==='ku'?'هەڵبژاردن':'Select')}
                                 </button>
                             </div>
-                            <div class="grid grid-cols-3 gap-2 text-center bg-slate-50 dark:bg-slate-800/50 p-3 rounded-xl">
+                            <div class="owner-only grid grid-cols-3 gap-2 text-center bg-slate-50 dark:bg-slate-800/50 p-3 rounded-xl">
                                 <div><p class="text-[11px] text-slate-400">${state.lang==='ku'?'ڕۆژانە':'Day'}</p><p class="font-extrabold text-sm text-emerald-600" dir="ltr">${formatMoney(daily)}</p></div>
                                 <div><p class="text-[11px] text-slate-400">${state.lang==='ku'?'مانگانە':'Month'}</p><p class="font-extrabold text-sm text-blue-600" dir="ltr">${formatMoney(monthly)}</p></div>
                                 <div><p class="text-[11px] text-slate-400">${state.lang==='ku'?'ساڵانە':'Year'}</p><p class="font-extrabold text-sm text-indigo-600" dir="ltr">${formatMoney(yearly)}</p></div>
