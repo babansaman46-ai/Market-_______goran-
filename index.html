@@ -1712,7 +1712,28 @@
             const now = getNow();
             document.getElementById('live-clock').textContent = now.toTimeString().slice(0, 8);
         }, 1000);
+function initFirebase() {
+  const firebaseConfig = {
+    apiKey: "AIzaSyBaWbgTo2olapiAAq_X9DTJRcQX9JT-SZ30",
+    authDomain: "goran-market.firebaseapp.com",
+    databaseURL: "https://goran-market-default-rtdb.firebaseio.com",
+    projectId: "goran-market",
+    storageBucket: "goran-market.firebasestorage.app",
+    messagingSenderId: "597158148168",
+    appId: "1:597158148168:web:77727a911ddba65a02407d",
+    measurementId: "G-FFRMYYXZRE"
+  };
 
+  if (!window.firebase) {
+    console.warn("Firebase compat SDK is not loaded yet.");
+    return;
+  }
+
+  if (!firebase.apps.length) {
+    firebase.initializeApp(firebaseConfig);
+  }
+  window.goranDb = firebase.database();
+}
         // Startup
         window.onload = () => {
             renderAll();
