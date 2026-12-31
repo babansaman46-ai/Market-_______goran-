@@ -530,13 +530,22 @@
                      TAB 4: SALES HISTORY / مێژووی فرۆشتن
                 ========================================================== -->
                 <section id="tab-sales" class="tab-content hidden fade-in space-y-4">
+                    <div class="bg-white dark:bg-slate-900 p-4 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 space-y-3">
+                        <input type="search" id="sales-search" oninput="app.renderSalesHistory()" placeholder="گەڕان: ناوی کڕیار، کاڵا یان کارمەند..." class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-sm font-bold outline-none">
+                        <div class="flex flex-wrap gap-2">
+                            <button onclick="app.pickSalesDay(0)" class="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold">ئەمڕۆ</button>
+                            <button onclick="app.pickSalesDay(1)" class="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold">دوێنێ</button>
+                            <button onclick="app.pickSalesDay(2)" class="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold">پێرێ</button>
+                            <button onclick="app.pickSalesDay(null)" class="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold">هەموو ڕۆژەکان</button>
+                        </div>
+                    </div>
                     <div class="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-slate-900 p-4 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800">
                         <div class="flex items-center gap-3">
                             <label class="text-sm font-bold" data-i18n="selectDate">هەڵبژاردنی ڕۆژ:</label>
-                            <input type="date" id="sales-date-filter" onchange="app.renderSalesHistory()" class="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-sm font-bold outline-none">
+                            <input type="date" id="sales-date-filter" onchange="app.pickSalesDate()" class="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-sm font-bold outline-none">
                         </div>
                         <div class="px-4 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-900/30 border border-emerald-200 dark:border-emerald-800">
-                            <span class="text-xs text-emerald-700 dark:text-emerald-300 font-semibold" data-i18n="dayTotalRevenue">داهاتی ئەم ڕۆژە:</span>
+                            <span id="sales-total-label" class="text-xs text-emerald-700 dark:text-emerald-300 font-semibold">داهاتی ئەم ڕۆژە:</span>
                             <span id="sales-day-total" class="text-lg font-extrabold text-emerald-700 dark:text-emerald-400 mr-2" dir="ltr">£0.00</span>
                         </div>
                     </div>
@@ -634,6 +643,14 @@
                             </div>
                         </div>
 
+                        <div class="bg-emerald-600 text-white p-5 rounded-2xl shadow-sm flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                                <p class="text-sm font-bold">کۆی گشتی هەموو فرۆشتنەکان</p>
+                                <p id="stat-count-all" class="text-xs opacity-80 mt-1"></p>
+                            </div>
+                            <p id="stat-rev-all" class="text-3xl font-extrabold" dir="ltr">£0.00</p>
+                        </div>
+
                         <!-- Hourly Sales Chart -->
                         <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
                             <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
@@ -675,6 +692,17 @@
                             <input type="text" id="new-curr-symbol" required placeholder="هێما (د.ع)" class="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-sm">
                             <button type="submit" class="py-2 rounded-xl bg-indigo-600 text-white font-bold text-sm" data-i18n="addCurrency">زیادکردنی دراو</button>
                         </form>
+                    </div>
+
+                    <!-- Backup -->
+                    <div class="owner-only bg-white dark:bg-slate-900 p-5 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 space-y-3">
+                        <h3 class="font-extrabold text-base">باکئەپ (پاراستنی داتا)</h3>
+                        <p class="text-xs text-slate-500">هەفتەی جارێک داتاکان دابەزێنە و لە شوێنێکی پارێزراو هەڵیبگرە.</p>
+                        <div class="flex flex-wrap gap-2">
+                            <button onclick="app.exportExcel()" class="px-4 py-2.5 rounded-xl bg-emerald-600 text-white font-bold text-sm">فایلی ئێکسێل (فرۆشتنەکان)</button>
+                            <button onclick="app.exportBackup()" class="px-4 py-2.5 rounded-xl bg-blue-600 text-white font-bold text-sm">باکئەپی تەواو</button>
+                            <label class="px-4 py-2.5 rounded-xl bg-slate-200 dark:bg-slate-800 font-bold text-sm cursor-pointer"><span>گەڕاندنەوەی باکئەپ</span><input type="file" accept=".json,application/json" class="hidden" onchange="app.restoreBackup(event)"></label>
+                        </div>
                     </div>
 
                     <!-- Time Offset & Security -->
@@ -994,7 +1022,7 @@
         let chartInstance = null;
 
         // Full language switching for text that is not in the i18n dictionary
-        const EN_TEXT = {"مارکێتی گۆران": "Goran Market", "مارکێتی گۆران | Goran Market POS": "Goran Market POS", "ئیمەیڵ": "Email", "وشەی نهێنی": "Password", "چوونەژوورەوە": "Sign in", "چوونەدەرەوە لە هەژمار": "Sign out", "داخستن": "Close", "پرینتکردنی وەسڵ": "Print Receipt", "وردەکاری فرۆشتن": "Sale Details", "ئۆنلاین • ئامادە": "Online • Ready", "گۆران": "Goran", "بارکۆد لێرە لێبدە...": "Scan barcode here...", "ناوی بابەت (ئیختیاری)": "Item name (optional)", "نرخ (£)": "Price (£)", "ناوی کڕیار (نموونە: بابان)": "Customer name (e.g. Baban)", "نموونە: کۆکا کۆلا": "e.g. Coca Cola", "گەڕان بەدوای ناو یان بارکۆد...": "Search name or barcode...", "نموونە: ئاوی کانزایی": "e.g. Mineral Water", "ناوی کارمەند": "Staff name", "ناو (شەفتی شەو)": "Name (Night shift)", "کۆد (IQD)": "Code (IQD)", "هێما (د.ع)": "Symbol", "وشەی نهێنی نوێ": "New password", "دۆخی ئێستا: ئۆنلاین": "Status: Online", "بابەت": "Item", "ژ": "Qty", "نرخ": "Price", "کۆی گشتی:": "Grand Total:", "سوپاس بۆ سەردانەکەت!": "Thank you for your visit!", "سەرەتا بچۆ ژوورەوە و چاوەڕێی داتاکان بکە": "Please sign in and wait for the data", "ئۆفلاین • دواتر دەنێردرێت": "Offline • will sync later", "ئۆنلاین • خاوەن": "Online • Owner", "ئۆنلاین • کارمەند": "Online • Staff", "خاوەن دەبێت سەرەتا جارێک بچێتە ژوورەوە": "The owner must sign in once first", "تەنها ئەم ئامێرە (Firebase دانەنراوە)": "This device only", "چاوەڕێی داتاکان...": "Loading data...", "نەچوویتە ژوورەوە": "Not signed in", "سەرەتا Firebase لە کۆدەکە دابنێ": "Firebase is not set up", "ئیمەیڵ یان وشەی نهێنی هەڵەیە، یان ئینتەرنێت نییە": "Wrong email or password, or no internet"};
+        const EN_TEXT = {"گەڕان: ناوی کڕیار، کاڵا یان کارمەند...": "Search: customer, item or staff...", "ئەمڕۆ": "Today", "دوێنێ": "Yesterday", "پێرێ": "2 days ago", "هەموو ڕۆژەکان": "All days", "کۆی گشتی هەموو فرۆشتنەکان": "Grand total of all sales", "باکئەپ (پاراستنی داتا)": "Backup (keep your data safe)", "هەفتەی جارێک داتاکان دابەزێنە و لە شوێنێکی پارێزراو هەڵیبگرە.": "Download your data once a week and keep it somewhere safe.", "فایلی ئێکسێل (فرۆشتنەکان)": "Excel file (sales)", "باکئەپی تەواو": "Full backup", "گەڕاندنەوەی باکئەپ": "Restore backup", "مارکێتی گۆران": "Goran Market", "مارکێتی گۆران | Goran Market POS": "Goran Market POS", "ئیمەیڵ": "Email", "وشەی نهێنی": "Password", "چوونەژوورەوە": "Sign in", "چوونەدەرەوە لە هەژمار": "Sign out", "داخستن": "Close", "پرینتکردنی وەسڵ": "Print Receipt", "وردەکاری فرۆشتن": "Sale Details", "ئۆنلاین • ئامادە": "Online • Ready", "گۆران": "Goran", "بارکۆد لێرە لێبدە...": "Scan barcode here...", "ناوی بابەت (ئیختیاری)": "Item name (optional)", "نرخ (£)": "Price (£)", "ناوی کڕیار (نموونە: بابان)": "Customer name (e.g. Baban)", "نموونە: کۆکا کۆلا": "e.g. Coca Cola", "گەڕان بەدوای ناو یان بارکۆد...": "Search name or barcode...", "نموونە: ئاوی کانزایی": "e.g. Mineral Water", "ناوی کارمەند": "Staff name", "ناو (شەفتی شەو)": "Name (Night shift)", "کۆد (IQD)": "Code (IQD)", "هێما (د.ع)": "Symbol", "وشەی نهێنی نوێ": "New password", "دۆخی ئێستا: ئۆنلاین": "Status: Online", "بابەت": "Item", "ژ": "Qty", "نرخ": "Price", "کۆی گشتی:": "Grand Total:", "سوپاس بۆ سەردانەکەت!": "Thank you for your visit!", "سەرەتا بچۆ ژوورەوە و چاوەڕێی داتاکان بکە": "Please sign in and wait for the data", "ئۆفلاین • دواتر دەنێردرێت": "Offline • will sync later", "ئۆنلاین • خاوەن": "Online • Owner", "ئۆنلاین • کارمەند": "Online • Staff", "خاوەن دەبێت سەرەتا جارێک بچێتە ژوورەوە": "The owner must sign in once first", "تەنها ئەم ئامێرە (Firebase دانەنراوە)": "This device only", "چاوەڕێی داتاکان...": "Loading data...", "نەچوویتە ژوورەوە": "Not signed in", "سەرەتا Firebase لە کۆدەکە دابنێ": "Firebase is not set up", "ئیمەیڵ یان وشەی نهێنی هەڵەیە، یان ئینتەرنێت نییە": "Wrong email or password, or no internet"};
         const tr = (t) => (state.lang === 'en' && EN_TEXT[t]) || t;
         // "گۆران (Goran)" shows as "Goran" in English
         const dn = (n) => state.lang === 'en' ? (String(n).match(/\(([A-Za-z][^)]*)\)/)?.[1] || tr(n)) : n;
@@ -1045,6 +1073,15 @@
             el.innerHTML = `<i class="fa-solid ${type==='error'?'fa-circle-xmark':type==='warning'?'fa-triangle-exclamation':'fa-circle-check'}"></i><span>${tr(message)}</span>`;
             container.appendChild(el);
             setTimeout(() => el.remove(), 3200);
+        }
+
+        function downloadFile(name, content, type) {
+            const url = URL.createObjectURL(new Blob([content], { type }));
+            const a = Object.assign(document.createElement('a'), { href: url, download: name });
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 10000);
         }
 
         // Format Currency
@@ -1569,29 +1606,106 @@
             },
 
             // Sales History
+            pickSalesDate() {
+                state.salesAllDays = false;
+                document.getElementById('sales-search').value = '';
+                this.renderSalesHistory();
+            },
+
+            pickSalesDay(daysAgo) {
+                const input = document.getElementById('sales-date-filter');
+                document.getElementById('sales-search').value = '';
+                state.salesAllDays = daysAgo === null;
+                const d = getNow();
+                d.setDate(d.getDate() - (daysAgo || 0));
+                input.value = dayString(d);
+                this.renderSalesHistory();
+            },
+
             renderSalesHistory() {
+                const ku = state.lang === 'ku';
                 const filterInput = document.getElementById('sales-date-filter');
                 if (!filterInput.value) filterInput.value = dayString(getNow());
-                const selectedDate = filterInput.value;
+                const query = document.getElementById('sales-search').value.trim().toLowerCase();
+                const allDays = !!query || state.salesAllDays; // a search looks through every day
 
-                const daySales = state.sales.filter(s => s.date === selectedDate);
-                const dayTotal = daySales.reduce((acc, s) => acc + s.total, 0);
-                document.getElementById('sales-day-total').textContent = formatMoney(dayTotal);
+                // matches the stored name and the name as shown in English
+                const matches = s => [s.customer, itemName(s.customer), s.staffName, dn(s.staffName), s.date,
+                    ...s.items.flatMap(it => [it.name, itemName(it.name)])].join(' ').toLowerCase().includes(query);
+                const list = state.sales.filter(s => (allDays || s.date === filterInput.value) && (!query || matches(s)));
+                const total = list.reduce((acc, s) => acc + s.total, 0);
+                document.getElementById('sales-day-total').textContent = formatMoney(total);
+                document.getElementById('sales-total-label').textContent = allDays
+                    ? (ku ? `کۆی گشتی (${list.length} فرۆشتن):` : `Total (${list.length} sales):`)
+                    : (ku ? `داهاتی ئەم ڕۆژە (${list.length} فرۆشتن):` : `Day total (${list.length} sales):`);
 
                 const tbody = document.getElementById('sales-history-body');
-                if (daySales.length === 0) {
-                    tbody.innerHTML = `<tr><td colspan="5" class="py-10 text-center text-slate-400 font-bold">${state.lang==='ku'?'هیچ فرۆشتنێک لەم ڕۆژەدا نییە':'No sales on this date'}</td></tr>`;
+                if (list.length === 0) {
+                    tbody.innerHTML = `<tr><td colspan="5" class="py-10 text-center text-slate-400 font-bold">${ku ? 'هیچ فرۆشتنێک نەدۆزرایەوە' : 'No sales found'}</td></tr>`;
                     return;
                 }
-                tbody.innerHTML = daySales.map(s => `
+                tbody.innerHTML = list.map(s => `
                     <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer" onclick="app.openSaleDetail('${s.id}')">
                         <td class="py-3 px-4 font-bold">${itemName(s.customer)}</td>
                         <td class="py-3 px-4 text-center font-extrabold text-emerald-600" dir="ltr">${formatMoney(s.total)}</td>
-                        <td class="py-3 px-4 text-center font-mono text-xs">${s.time}</td>
+                        <td class="py-3 px-4 text-center font-mono text-xs">${allDays ? `<span class="block">${s.date}</span>` : ''}${s.time}</td>
                         <td class="py-3 px-4 text-center text-xs font-semibold">${dn(s.staffName)}</td>
                         <td class="py-3 px-4 text-center"><span class="text-blue-600 font-bold text-xs"><i class="fa-solid fa-eye"></i></span></td>
                     </tr>
                 `).join('');
+            },
+
+            // Backup
+            exportExcel() {
+                if (!canEdit()) return;
+                const ku = state.lang === 'ku';
+                const cell = v => {
+                    let t = String(v ?? '');
+                    if (/^[=+\-@]/.test(t)) t = "'" + t; // stop Excel treating names as formulas
+                    return `"${t.replace(/"/g, '""')}"`;
+                };
+                const head = ku ? ['بەروار', 'کات', 'کڕیار', 'کارمەند', 'کاڵاکان', 'کۆی گشتی'] : ['Date', 'Time', 'Customer', 'Staff', 'Items', 'Total'];
+                const rows = state.sales.map(s => [s.date, s.time, itemName(s.customer), dn(s.staffName),
+                    s.items.map(it => `${itemName(it.name)} x${it.qty}`).join(' | ')].map(cell).concat(Number(s.total).toFixed(2)).join(','));
+                const csv = '\ufeff' + [head.map(cell).join(','), ...rows].join('\r\n');
+                downloadFile(`goran-sales-${dayString(getNow())}.csv`, csv, 'text/csv;charset=utf-8');
+                showToast(ku ? `${rows.length} فرۆشتن دابەزێنرا` : `${rows.length} sales downloaded`);
+            },
+
+            exportBackup() {
+                if (!canEdit()) return;
+                const data = { savedAt: getNow().toISOString(), sales: state.sales };
+                SHARED_FIELDS.forEach(k => { if (k !== 'adminPin') data[k] = state[k]; });
+                downloadFile(`goran-backup-${dayString(getNow())}.json`, JSON.stringify(data), 'application/json');
+                showToast(state.lang === 'ku' ? `باکئەپ دروست کرا (${state.sales.length} فرۆشتن)` : `Backup saved (${state.sales.length} sales)`);
+            },
+
+            // Only adds what is missing: nothing already in the system is changed or deleted
+            async restoreBackup(e) {
+                const file = e.target.files[0];
+                e.target.value = '';
+                if (!file || !isOwner || !canEdit()) return;
+                const ku = state.lang === 'ku';
+                let data;
+                try {
+                    data = JSON.parse(await file.text());
+                    if (!Array.isArray(data.sales)) throw new Error('not a backup');
+                } catch (err) {
+                    showToast(ku ? 'ئەم فایلە باکئەپ نییە' : 'This is not a backup file', 'error');
+                    return;
+                }
+                if (!confirm(ku ? 'ئەو داتایانەی ون بوون لە باکئەپەکەوە دەگەڕێنرێنەوە. بەردەوام بم؟' : 'Missing data will be added back from this backup. Continue?')) return;
+                ['products', 'warehouse', 'shifts', 'staff'].forEach(k => {
+                    const have = new Set(state[k].map(x => x.id));
+                    state[k] = [...state[k], ...(data[k] || []).filter(x => !have.has(x.id))];
+                });
+                const haveSales = new Set(state.sales.map(s => s.id));
+                const missing = data.sales.filter(s => !haveSales.has(s.id));
+                state.sales = [...state.sales, ...missing].sort((a, b) => b.timestamp - a.timestamp);
+                missing.forEach(saveSale);
+                syncToCloud('products', 'warehouse', 'shifts', 'staff');
+                renderAll();
+                showToast(ku ? `${missing.length} فرۆشتن گەڕێنرایەوە` : `${missing.length} sales restored`);
             },
 
             openSaleDetail(id) {
@@ -1707,6 +1821,8 @@
             },
 
             renderAnalytics() {
+                document.getElementById('stat-rev-all').textContent = formatMoney(state.sales.reduce((a, b) => a + b.total, 0));
+                document.getElementById('stat-count-all').textContent = state.lang === 'ku' ? `${state.sales.length} فرۆشتن` : `${state.sales.length} sales`;
                 const picker = document.getElementById('analytics-date-picker');
                 if (!picker.value) picker.value = dayString(getNow());
                 const targetDate = picker.value;
