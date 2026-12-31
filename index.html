@@ -85,6 +85,7 @@
         body.staff-mode .nav-btn[data-tab="analytics"],
         body.staff-mode #tab-sales,
         body.staff-mode #tab-analytics { display: none !important; }
+        html[lang="en"] .rec-sub { display: none; }
     </style>
 </head>
 <body class="bg-slate-100 text-slate-900 dark:bg-slate-950 dark:text-slate-100 font-sans antialiased overflow-x-hidden transition-colors duration-200">
@@ -714,7 +715,7 @@
     <div id="thermal-receipt-area" class="hidden print:block text-black bg-white p-2 font-mono text-xs">
         <div class="text-center border-b border-dashed border-black pb-2 mb-2">
             <h2 class="text-lg font-extrabold">مارکێتی گۆران</h2>
-            <p class="text-[11px]">Goran Market</p>
+            <p class="rec-sub text-[11px]">Goran Market</p>
             <p id="rec-date" class="text-[10px] mt-1"></p>
             <p id="rec-customer" class="text-[10px]"></p>
             <p id="rec-staff" class="text-[10px]"></p>
@@ -735,7 +736,7 @@
         </div>
         <div class="text-center mt-4 text-[10px] border-t border-dashed border-black pt-2">
             <p>سوپاس بۆ سەردانەکەت!</p>
-            <p>Thank you for shopping!</p>
+            <p class="rec-sub">Thank you for shopping!</p>
         </div>
     </div>
 
@@ -992,6 +993,44 @@
         let scannerTarget = 'pos';
         let chartInstance = null;
 
+        // Full language switching for text that is not in the i18n dictionary
+        const EN_TEXT = {"مارکێتی گۆران": "Goran Market", "مارکێتی گۆران | Goran Market POS": "Goran Market POS", "ئیمەیڵ": "Email", "وشەی نهێنی": "Password", "چوونەژوورەوە": "Sign in", "چوونەدەرەوە لە هەژمار": "Sign out", "داخستن": "Close", "پرینتکردنی وەسڵ": "Print Receipt", "وردەکاری فرۆشتن": "Sale Details", "ئۆنلاین • ئامادە": "Online • Ready", "گۆران": "Goran", "بارکۆد لێرە لێبدە...": "Scan barcode here...", "ناوی بابەت (ئیختیاری)": "Item name (optional)", "نرخ (£)": "Price (£)", "ناوی کڕیار (نموونە: بابان)": "Customer name (e.g. Baban)", "نموونە: کۆکا کۆلا": "e.g. Coca Cola", "گەڕان بەدوای ناو یان بارکۆد...": "Search name or barcode...", "نموونە: ئاوی کانزایی": "e.g. Mineral Water", "ناوی کارمەند": "Staff name", "ناو (شەفتی شەو)": "Name (Night shift)", "کۆد (IQD)": "Code (IQD)", "هێما (د.ع)": "Symbol", "وشەی نهێنی نوێ": "New password", "دۆخی ئێستا: ئۆنلاین": "Status: Online", "بابەت": "Item", "ژ": "Qty", "نرخ": "Price", "کۆی گشتی:": "Grand Total:", "سوپاس بۆ سەردانەکەت!": "Thank you for your visit!", "سەرەتا بچۆ ژوورەوە و چاوەڕێی داتاکان بکە": "Please sign in and wait for the data", "ئۆفلاین • دواتر دەنێردرێت": "Offline • will sync later", "ئۆنلاین • خاوەن": "Online • Owner", "ئۆنلاین • کارمەند": "Online • Staff", "خاوەن دەبێت سەرەتا جارێک بچێتە ژوورەوە": "The owner must sign in once first", "تەنها ئەم ئامێرە (Firebase دانەنراوە)": "This device only", "چاوەڕێی داتاکان...": "Loading data...", "نەچوویتە ژوورەوە": "Not signed in", "سەرەتا Firebase لە کۆدەکە دابنێ": "Firebase is not set up", "ئیمەیڵ یان وشەی نهێنی هەڵەیە، یان ئینتەرنێت نییە": "Wrong email or password, or no internet"};
+        const tr = (t) => (state.lang === 'en' && EN_TEXT[t]) || t;
+        // "گۆران (Goran)" shows as "Goran" in English
+        const dn = (n) => state.lang === 'en' ? (String(n).match(/\(([A-Za-z][^)]*)\)/)?.[1] || tr(n)) : n;
+        const itemName = (n) => state.lang !== 'en' ? n : String(n)
+            .replace(/^بابەتی (\d+) (.+)$/, '$2$1 Item')
+            .replace(/^بابەتی فەل$/, 'Loose Item')
+            .replace(/^کڕیاری گشتی$/, 'Walk-in Customer');
+        let statusText = '';
+
+        function applyLang() {
+            document.documentElement.lang = state.lang;
+            document.documentElement.dir = state.lang === 'ku' ? 'rtl' : 'ltr';
+            document.getElementById('lang-toggle-label').textContent = state.lang === 'ku' ? 'English' : 'کوردی';
+            document.querySelectorAll('[data-i18n]').forEach(el => {
+                const value = i18n[state.lang][el.getAttribute('data-i18n')];
+                if (value) el.textContent = value;
+            });
+            const walker = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_TEXT);
+            for (let node; (node = walker.nextNode());) {
+                if (node.parentElement.closest('script, style, [data-i18n]')) continue;
+                const original = node._ku ?? node.nodeValue;
+                const en = EN_TEXT[original.trim()];
+                if (!en) continue;
+                node._ku = original;
+                node.nodeValue = state.lang === 'en' ? original.replace(original.trim(), en) : original;
+            }
+            document.querySelectorAll('[placeholder]').forEach(el => {
+                el.dataset.kuPlaceholder ??= el.placeholder;
+                el.placeholder = tr(el.dataset.kuPlaceholder);
+            });
+            const active = document.querySelector('.tab-content:not(.hidden)')?.id.replace('tab-', '');
+            const key = { pos: 'navPos', products: 'navProducts', warehouse: 'navWarehouse', sales: 'navSales', staff: 'navStaff', analytics: 'navAnalytics', settings: 'navSettings' }[active];
+            if (key) document.getElementById('page-title').textContent = i18n[state.lang][key];
+            if (statusText) setStatus(statusText);
+        }
+
         // Helper: Toast Notification
         function showToast(message, type = 'success') {
             const container = document.getElementById('toast-container');
@@ -1003,7 +1042,7 @@
             };
             const el = document.createElement('div');
             el.className = `${colors[type] || colors.info} px-4 py-3 rounded-xl shadow-lg font-bold text-sm flex items-center gap-2 fade-in pointer-events-auto`;
-            el.innerHTML = `<i class="fa-solid ${type==='error'?'fa-circle-xmark':type==='warning'?'fa-triangle-exclamation':'fa-circle-check'}"></i><span>${message}</span>`;
+            el.innerHTML = `<i class="fa-solid ${type==='error'?'fa-circle-xmark':type==='warning'?'fa-triangle-exclamation':'fa-circle-check'}"></i><span>${tr(message)}</span>`;
             container.appendChild(el);
             setTimeout(() => el.remove(), 3200);
         }
@@ -1038,7 +1077,9 @@
             try { Object.assign(state, JSON.parse(localStorage.getItem(LOCAL_KEY)) || {}); } catch (e) { console.warn(e); }
         }
 
-        function setStatus(text) {
+        function setStatus(value) {
+            statusText = value;
+            const text = tr(value);
             document.getElementById('sync-status-label').textContent = text;
             document.getElementById('settings-account-status').textContent = text;
         }
@@ -1178,14 +1219,8 @@
 
             toggleLanguage() {
                 state.lang = state.lang === 'ku' ? 'en' : 'ku';
-                document.documentElement.lang = state.lang;
-                document.documentElement.dir = state.lang === 'ku' ? 'rtl' : 'ltr';
-                document.getElementById('lang-toggle-label').textContent = state.lang === 'ku' ? 'English' : 'کوردی';
-
-                document.querySelectorAll('[data-i18n]').forEach(el => {
-                    const key = el.getAttribute('data-i18n');
-                    if (i18n[state.lang][key]) el.textContent = i18n[state.lang][key];
-                });
+                try { localStorage.setItem('goran-lang', state.lang); } catch (e) {}
+                applyLang();
 
                 renderAll();
                 showToast(state.lang === 'ku' ? 'زمان گۆڕدرا بۆ کوردی' : 'Language switched to English', 'info');
@@ -1281,7 +1316,7 @@
                         count += item.qty;
                         tbody.innerHTML += `
                             <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition">
-                                <td class="py-3 px-4 font-bold">${item.name}</td>
+                                <td class="py-3 px-4 font-bold">${itemName(item.name)}</td>
                                 <td class="py-3 px-2 text-center">
                                     <div class="inline-flex items-center gap-2 bg-slate-100 dark:bg-slate-800 rounded-lg px-2 py-1">
                                         <button onclick="app.updateCartQty(${idx}, -1)" class="w-6 h-6 rounded bg-white dark:bg-slate-700 font-bold hover:text-red-600">-</button>
@@ -1343,12 +1378,12 @@
 
             printReceipt(sale) {
                 document.getElementById('rec-date').textContent = `${sale.date}  ${sale.time}`;
-                document.getElementById('rec-customer').textContent = `کڕیار: ${sale.customer}`;
-                document.getElementById('rec-staff').textContent = `کاشێر: ${sale.staffName}`;
+                document.getElementById('rec-customer').textContent = `${state.lang === 'en' ? 'Customer' : 'کڕیار'}: ${itemName(sale.customer)}`;
+                document.getElementById('rec-staff').textContent = `${state.lang === 'en' ? 'Cashier' : 'کاشێر'}: ${dn(sale.staffName)}`;
                 const itemsBody = document.getElementById('rec-items');
                 itemsBody.innerHTML = sale.items.map(it => `
                     <tr>
-                        <td class="py-1">${it.name}</td>
+                        <td class="py-1">${itemName(it.name)}</td>
                         <td class="text-center py-1">${it.qty}</td>
                         <td class="text-end py-1">${formatMoney(it.price * it.qty)}</td>
                     </tr>
@@ -1499,14 +1534,14 @@
                     let badge = `<span class="px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300">${state.lang==='ku'?'باشە':'In Stock'}</span>`;
                     if (w.cartons === 0) {
                         badge = `<span class="px-2.5 py-1 rounded-full text-xs font-bold bg-red-600 text-white">${state.lang==='ku'?'لە کۆگا نەماوە!':'Out of Stock!'}</span>`;
-                        alerts.push(`${w.name}: ${state.lang==='ku'?'نەماوە':'0'}`);
+                        alerts.push(`${dn(w.name)}: ${state.lang==='ku'?'نەماوە':'0'}`);
                     } else if (w.cartons <= 3) {
                         badge = `<span class="px-2.5 py-1 rounded-full text-xs font-bold bg-amber-500 text-white">${state.lang==='ku'?`ئاگاداربە: ${w.cartons} کارتۆن ماوە`:`Low: ${w.cartons} left`}</span>`;
-                        alerts.push(`${w.name} (${w.cartons})`);
+                        alerts.push(`${dn(w.name)} (${w.cartons})`);
                     }
                     return `
                         <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/50">
-                            <td class="py-3 px-4 font-bold">${w.name}</td>
+                            <td class="py-3 px-4 font-bold">${dn(w.name)}</td>
                             <td class="py-3 px-4 text-center font-extrabold text-lg">${w.cartons}</td>
                             <td class="py-3 px-4 text-center">${badge}</td>
                             <td class="py-3 px-4 text-center">
@@ -1550,10 +1585,10 @@
                 }
                 tbody.innerHTML = daySales.map(s => `
                     <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer" onclick="app.openSaleDetail('${s.id}')">
-                        <td class="py-3 px-4 font-bold">${s.customer}</td>
+                        <td class="py-3 px-4 font-bold">${itemName(s.customer)}</td>
                         <td class="py-3 px-4 text-center font-extrabold text-emerald-600" dir="ltr">${formatMoney(s.total)}</td>
                         <td class="py-3 px-4 text-center font-mono text-xs">${s.time}</td>
-                        <td class="py-3 px-4 text-center text-xs font-semibold">${s.staffName}</td>
+                        <td class="py-3 px-4 text-center text-xs font-semibold">${dn(s.staffName)}</td>
                         <td class="py-3 px-4 text-center"><span class="text-blue-600 font-bold text-xs"><i class="fa-solid fa-eye"></i></span></td>
                     </tr>
                 `).join('');
@@ -1563,10 +1598,10 @@
                 const sale = state.sales.find(s => s.id === id);
                 if (!sale) return;
                 state.selectedSaleForModal = sale;
-                document.getElementById('sale-detail-title').textContent = `${sale.customer} (${sale.time})`;
+                document.getElementById('sale-detail-title').textContent = `${itemName(sale.customer)} (${sale.time})`;
                 document.getElementById('sale-detail-body').innerHTML = sale.items.map(it => `
                     <div class="flex justify-between py-2 border-b border-slate-100 dark:border-slate-800 text-sm">
-                        <span class="font-bold">${it.name} <span class="text-slate-400">x${it.qty}</span></span>
+                        <span class="font-bold">${itemName(it.name)} <span class="text-slate-400">x${it.qty}</span></span>
                         <span class="font-bold" dir="ltr">${formatMoney(it.price * it.qty)}</span>
                     </div>
                 `).join('');
@@ -1613,10 +1648,10 @@
 
             renderStaffCards() {
                 const shiftSel = document.getElementById('new-staff-shift');
-                shiftSel.innerHTML = state.shifts.map(sh => `<option value="${sh.id}">${sh.name}</option>`).join('');
+                shiftSel.innerHTML = state.shifts.map(sh => `<option value="${sh.id}">${dn(sh.name)}</option>`).join('');
 
                 const activeStaff = state.staff.find(s => s.id === state.activeStaffId) || state.staff[0];
-                document.getElementById('sidebar-active-staff').textContent = activeStaff?.name || '';
+                document.getElementById('sidebar-active-staff').textContent = dn(activeStaff?.name || '');
 
                 const todayStr = dayString(getNow());
                 const monthPrefix = todayStr.slice(0, 7);
@@ -1634,8 +1669,8 @@
                         <div class="bg-white dark:bg-slate-900 rounded-2xl p-5 shadow-sm border-2 ${isActive ? 'border-blue-600' : 'border-slate-200 dark:border-slate-800'}">
                             <div class="flex items-center justify-between mb-3">
                                 <div>
-                                    <h4 class="font-extrabold text-lg">${st.name}</h4>
-                                    <p class="text-xs text-slate-500">${shift.name} • <span dir="ltr">${shift.hours}</span></p>
+                                    <h4 class="font-extrabold text-lg">${dn(st.name)}</h4>
+                                    <p class="text-xs text-slate-500">${dn(shift.name)} • <span dir="ltr">${shift.hours}</span></p>
                                 </div>
                                 <button onclick="app.setActiveStaff('${st.id}')" class="px-3 py-1.5 rounded-xl text-xs font-bold ${isActive ? 'bg-blue-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'}">
                                     ${isActive ? (state.lang==='ku'?'چالاکە':'Active') : (state.lang==='ku'?'هەڵبژاردن':'Select')}
@@ -1822,6 +1857,8 @@
         // Startup
         window.onload = () => {
             loadLocal();
+            try { state.lang = localStorage.getItem('goran-lang') || state.lang; } catch (e) {}
+            applyLang();
             if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(e => console.warn(e));
             renderAll();
             initFirebase();
