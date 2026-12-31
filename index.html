@@ -1809,6 +1809,7 @@
         // Startup
         window.onload = () => {
             loadLocal();
+            if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(e => console.warn(e));
             renderAll();
             initFirebase();
         };
